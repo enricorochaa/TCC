@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador de financiamento à produção</title>
+<meta name="claude:search" content="Simulador de fluxo de caixa de incorporação imobiliária com sete cenários editáveis. Permite alterar financiamento, juros, carência, amortização, recebíveis, prazo de obra, curva de venda e curva de obra, e mostra resultados mensais e um dashboard comparativo. Parecido com uma planilha de viabilidade.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f2f5f7;--fg:#14202b;--mut:#5b6b78;--cd:#fff;--bd:#d5dde3;--ac:#1f5f8b;--in:#f7f9fa;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f171d;--fg:#e6edf2;--mut:#93a4b1;--cd:#17222b;--bd:#2b3b47;--ac:#6fb3e0;--in:#0f171d}}
+:root[data-theme="dark"]{--bg:#0f171d;--fg:#e6edf2;--mut:#93a4b1;--cd:#17222b;--bd:#2b3b47;--ac:#6fb3e0;--in:#0f171d}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main{max-width:1180px;margin:0 auto;padding:12px 16px}h1{font-size:22px;margin:6px 0 2px}h3{font-size:15px;margin:0 0 8px}
+.m{color:var(--mut);margin:0 0 8px;font-size:13px}
+nav{display:flex;gap:6px;border-bottom:1px solid var(--bd)}nav button{border:0;background:none;color:var(--mut);padding:9px 14px;font:inherit;font-weight:600;cursor:pointer;border-bottom:3px solid transparent}nav button.on{color:var(--ac);border-color:var(--ac)}
+.pills{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}.pills button{white-space:nowrap;border:1px solid var(--bd);background:var(--cd);color:var(--fg);padding:7px 12px;border-radius:6px;font:inherit;cursor:pointer;border-left:5px solid var(--k)}.pills button.on{outline:2px solid var(--ac)}
+.card{background:var(--cd);border:1px solid var(--bd);border-radius:8px;padding:12px;margin:10px 0}
+.fs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.fs label{display:flex;flex-direction:column;font-size:12.5px;color:var(--mut);gap:3px}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--in);border:1px solid var(--bd);border-radius:5px;padding:6px 8px;width:100%}textarea{min-height:58px}.w2{grid-column:1/-1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.kpis div{background:var(--cd);border:1px solid var(--bd);border-radius:8px;padding:9px 11px}.kpis b{display:block;font-size:19px}.kpis span{font-size:12px;color:var(--mut)}
+.ch{position:relative;height:280px}.sc{overflow-x:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap}th{position:sticky;top:0;background:var(--cd)}td:first-child,th:first-child{text-align:left}
+.btn{border:1px solid var(--bd);background:var(--cd);color:var(--fg);padding:6px 11px;border-radius:6px;font:inherit;cursor:pointer;margin-top:8px}.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px}
+</style></head><body>
+<header><h1>Simulador de financiamento à produção</h1>
+<p class="m">Sete cenários editáveis (F e G são planos empresariais de bancos, ainda a preencher). Valores iniciais baseados no empreendimento hipotético do TCC (200 unidades, R$ 30 mi de custo, R$ 40 mi de VGV). Premissas hipotéticas, sem relação com contrato real.</p>
+<nav><button data-t="sim" class="on">Cenários</button><button data-t="dash">Dashboard</button></nav></header>
+<main id="sim"><div id="pills" class="pills"></div><div id="form"></div><div id="kpis" class="kpis"></div>
+<div class="card"><h3>Fluxo mensal do cenário (R$ mi)</h3><div class="ch"><canvas id="c1"></canvas></div></div>
+<div class="card"><h3>Tabela mensal (R$ mi)</h3><div class="sc" id="tb"></div></div></main>
+<main id="dash" hidden><div class="card"><h3>Comparativo dos sete cenários</h3><div class="sc" id="dt"></div></div>
+<div class="g2"><div class="card"><h3>Capital próprio máximo (R$ mi)</h3><div class="ch"><canvas id="c2"></canvas></div></div>
+<div class="card"><h3>Juros + tarifas e resultado final (R$ mi)</h3><div class="ch"><canvas id="c4"></canvas></div></div></div>
+<div class="card"><h3>Saldo de caixa acumulado (R$ mi)</h3><div class="ch"><canvas id="c3"></canvas></div></div></main>
+<script id="model">
+const M=1e6,pn=t=>String(t).split(/[;\s]+/).map(s=>parseFloat(s.replace(',','.'))).filter(x=>isFinite(x)&&x>=0);
+const nm=a=>{const s=a.reduce((x,y)=>x+y,0)||1;return a.map(x=>x/s)};
+function rs(a,n){a=nm(a);const m=a.length;if(m==n)return a;const cu=[0];a.forEach(x=>cu.push(cu[cu.length-1]+x));const g=q=>{const k=Math.min(Math.floor(q),m);return cu[k]+(k<m?(q-k)*a[k]:0)};return Array.from({length:n},(_,i)=>g((i+1)*m/n)-g(i*m/n))}
+const TCC=[1,1,2,2,3,4,5,6,6,6,6,6,6,6,6,6,5,5,4,4,3,3,2,2];
+const gw=(k,n)=>Array.from({length:n},(_,i)=>k=='ini'?n-i:k=='fim'?i+1:1);
+function pre(kind,v,p){const N=Math.max(1,p.prazo|0);if(kind=='o')return v=='tcc'?rs(TCC,N):nm(gw(v,N));const e=N+Math.max(0,p.car|0);return nm({lan:[1],l6:gw('l',6),l12:gw('l',12),l18:gw('l',18),ini12:gw('ini',12),fim12:gw('fim',12),obra:gw('l',e)}[v])}
+const tx=a=>a.map(x=>+(x*100).toFixed(1)).join('; ');
+function irr(a){const v=r=>a.reduce((s,x,i)=>s+x/Math.pow(1+r,i),0);let lo=-.5,hi=1,vl=v(lo);if(vl*v(hi)>0)return NaN;for(let k=0;k<80;k++){const m=(lo+hi)/2,vm=v(m);if(vl*vm<=0)hi=m;else{lo=m;vl=vm}}return(lo+hi)/2}
+function run(p){
+const N=Math.max(1,p.prazo|0),c=Math.max(0,p.car|0),e=c+N,po=pn(p.obraTxt),ps=pn(p.vendaTxt),oc=rs(po.length?po:[1],N),sc=nm(ps.length?ps:[1]),L=sc.length;
+const lag=Math.max(0,p.lag|0),cp=Math.max(0,p.carP|0),na=Math.max(1,p.prazoAm|0),T=Math.min(400,e+lag+cp+na+L+1);
+const Z=()=>new Array(T+2).fill(0),cost=Z(),rec=Z(),drw=Z(),it=Z(),pri=Z(),fee=Z(),ext=Z(),bal=Z(),net=Z(),cum=Z();
+const vgv=p.vgv*M*(1-p.perm/100),custo=p.custo*M,kt=1-p.trib/100,en=p.ent/100,pa=Math.min(p.parc/100,1-en),ia=1-p.inad/100,dis=p.dis/100,dmo=Math.max(1,p.dmo|0);
+sc.forEach((w,i)=>{const s=i+1,V=vgv*w,E=V*en,P=V*pa,S=V-E-P,x=Z(),ts=Math.max(s,e+lag);x[s]+=E;if(s<e){for(let t=s+1;t<=e;t++)x[t]+=P/(e-s)}else x[s]+=P;x[ts]+=S;
+for(let t=1;t<=T;t++)x[t]*=ia;const dm=s+dmo;if(dis>0&&dm<ts){let R=0;for(let t=1;t<=dm;t++)R+=x[t];for(let t=dm+1;t<=T;t++)x[t]*=1-dis;x[dm]-=R*dis*(1-p.ret/100)}
+for(let t=1;t<=T;t++)rec[t]+=x[t]>0?x[t]*kt:x[t];ext[s]+=V*p.com/100});
+const tn=Math.max(1,p.terrN|0);for(let t=1;t<=tn;t++)ext[t]+=p.terr*M/tn;
+oc.forEach((w,i)=>cost[c+1+i]=custo*w);
+const lim=custo*p.cred/100,r=p.juros/100,a=e+1+cp;let used=0,b=0,base=0,pmt=0,acc=0;fee[1]=lim*p.tarifa/100;
+for(let t=1;t<=T;t++){
+let d=0;if(t>c&&t<=e&&lim>0){d=Math.min(lim-used,cost[t]*p.lib/100);used+=d}
+const i=r*(b+d/2);acc+=i;const cap=p.jmod=='cap'&&t<=e;if(cap)b+=i;b+=d;
+if(t==a){base=b;pmt=r?base*r/(1-Math.pow(1+r,-na)):base/na}
+let pr=0;if(t>=a&&t<a+na){if(p.sis=='SAC')pr=base/na;else if(p.sis=='PRICE')pr=pmt-i;else if(p.sis=='BUL'&&t==a+na-1)pr=b}
+if(t>e)pr+=rec[t]*p.sweep/100;
+pr=t==T?b:Math.max(0,Math.min(pr,b));b-=pr;
+drw[t]=d;it[t]=cap?0:i;pri[t]=pr;bal[t]=b;net[t]=rec[t]-cost[t]-ext[t]+d-it[t]-pr-fee[t];cum[t]=cum[t-1]+net[t]}
+let tl=T;while(tl>1&&!(cost[tl]||ext[tl]||rec[tl]||it[tl]||pri[tl]||bal[tl]>1))tl--;
+let mn=0,pm=0,mb=0,rt=0;for(let t=1;t<=tl;t++){if(cum[t]<mn){mn=cum[t];pm=t}mb=Math.max(mb,bal[t]);rt+=rec[t]}
+let pay=null;if(mn<0)for(let t=pm+1;t<=tl;t++)if(cum[t]>=0){pay=t;break}
+const q=1+p.tma/100,vpl=net.slice(1,tl+1).reduce((s,x,i)=>s+x/Math.pow(q,i+1),0);
+return{tl,cost,ext,extT:ext.reduce((a,b)=>a+b,0),rec,drw,it,pri,bal,net,cum,peak:-mn,pm,maxB:mb,juros:acc,fee:fee[1],res:cum[tl],rt,irr:irr(net.slice(1,tl+1)),vpl,pay,vgv}}
+</script>
+<script>
+const OP={obraPre:{tcc:'TCC (curva em S)',lin:'Linear',ini:'Início forte',fim:'Fim forte',cust:'Personalizada'},vendaPre:{lan:'Tudo no lançamento',l6:'Linear em 6 meses',l12:'Linear em 12 meses',l18:'Linear em 18 meses',ini12:'Início forte (12 m)',fim12:'Fim forte (12 m)',obra:'Linear até o fim da obra',cust:'Personalizada'},jmod:{pago:'Pagos em caixa',cap:'Capitalizados'},sis:{REP:'Somente com recebimentos',SAC:'SAC',PRICE:'Price',BUL:'Bullet (principal no fim)'}};
+const G=[['Empreendimento',[['un','Unidades'],['vgv','VGV (R$ mi)'],['custo','Custo total da obra (R$ mi)'],['tma','TMA para o VPL (% a.m.)'],['obsTxt','Observações do cenário (condições do banco, fontes, dúvidas)',1]]],['Terreno, tributos e perdas',[['terr','Terreno (R$ mi)'],['terrN','Terreno: nº de parcelas mensais'],['perm','Permuta (% do VGV entregue ao terrenista)'],['trib','Tributos (% da receita recebida)'],['com','Comissões (% do VGV, pagas na venda)'],['inad','Inadimplência (% dos recebimentos perdidos)'],['dis','Distratos (% das vendas)'],['dmo','Distrato: meses após a venda'],['ret','Retenção no distrato (% do valor pago)']]],
+['Obra',[['prazo','Tempo de obra (meses)'],['car','Carência para iniciar a obra (meses)'],['obraPre','Curva de obra'],['obraTxt','% do custo por mês da obra (separe por ;)',1]]],
+['Vendas e recebíveis',[['vendaPre','Curva de venda'],['vendaTxt','% do VGV vendido por mês, a partir do mês 1 (separe por ;)',1],['ent','Entrada (% de cada venda)'],['parc','Parcelas durante a obra (% de cada venda)'],['lag','Repasse: meses após o fim da obra']]],
+['Financiamento',[['cred','Crédito (% do custo)'],['lib','Liberação (% do custo de cada mês)'],['juros','Juros (% a.m.)'],['jmod','Juros durante a obra'],['tarifa','Tarifas (% do crédito)'],['carP','Carência de principal após a obra (meses)'],['sis','Sistema de amortização'],['prazoAm','Prazo de amortização (meses)'],['sweep','% dos recebimentos pós-obra usado para amortizar']]]];
+const B={nome:'',un:200,vgv:40,custo:30,trib:0,com:0,terr:0,terrN:1,perm:0,dis:0,dmo:12,ret:25,inad:0,obsTxt:'',tma:1,prazo:24,car:0,obraPre:'tcc',obraTxt:'',vendaPre:'lan',vendaTxt:'',ent:0,parc:20,lag:1,cred:50,lib:50,juros:1,jmod:'pago',tarifa:0,carP:0,sis:'REP',prazoAm:12,sweep:100};
+const NOTE='Substitua pelos termos reais da proposta do banco: limite, taxa, garantias, exigência de vendas mínimas e cronograma de liberação. Os valores iniciais são os do cenário C, apenas como ponto de partida.';
+const DEF=()=>[{nome:'A · Capital próprio e recebíveis',cred:0},{nome:'B · Financiamento sem recebíveis na obra',parc:0},{nome:'C · Financiamento com recebíveis (TCC)'},
+{nome:'D · Estresse: obra atrasada e juros altos',prazo:30,car:3,vendaPre:'l18',ent:5,parc:15,lag:6,cred:40,lib:40,juros:1.6,jmod:'cap',tarifa:1.5,sis:'SAC',prazoAm:18,sweep:0},
+{nome:'E · Otimista: venda rápida e juros baixos',vendaPre:'l6',ent:10,parc:25,cred:60,lib:60,juros:.8},{nome:'F · Plano Empresário Santander (a preencher)',obsTxt:NOTE},{nome:'G · Plano Empresário Itaú (a preencher)',obsTxt:NOTE}].map(o=>{const p=Object.assign({},B,o);p.obraTxt=tx(pre('o',p.obraPre,p));p.vendaTxt=tx(pre('v',p.vendaPre,p));return p});
+const COL=['#2563eb','#d97706','#059669','#dc2626','#7c3aed','#0891b2','#be185d'];
+let S=DEF(),cur=2,R=[],tab='sim';
+try{const j=JSON.parse(localStorage.getItem('sim-prod-v1')||'null');if(j&&j.length>=5)S=DEF().map((d,i)=>Object.assign(d,j[i]||{}))}catch(e){}
+const sv=()=>{try{localStorage.setItem('sim-prod-v1',JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),$=id=>document.getElementById(id),f=(x,d=2)=>isFinite(x)?x.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}):'—',mi=x=>f(x/1e6,2);
+const kp=(r,p)=>[['Capital próprio máximo','R$ '+mi(r.peak)+' mi'],['Mês do pico',r.peak>0?r.pm:'sem aporte'],['Saldo devedor máximo','R$ '+mi(r.maxB)+' mi'],['Juros acumulados','R$ '+mi(r.juros)+' mi'],['Tarifas','R$ '+mi(r.fee)+' mi'],['Terreno e comissões','R$ '+mi(r.extT)+' mi'],['Resultado de caixa final','R$ '+mi(r.res)+' mi'],['Margem sobre o VGV',f(r.res/r.vgv*100,1)+'%'],['TIR anualizada',isFinite(r.irr)?f((Math.pow(1+r.irr,12)-1)*100,1)+'%':'—'],['VPL na TMA','R$ '+mi(r.vpl)+' mi'],['Mês de payback',r.pay||'—'],['Meses de fluxo',r.tl],['Ticket médio','R$ '+f(p.vgv*1e3/Math.max(1,p.un),0)+' mil']];
+function form(){const p=S[cur];let h='<div class="card"><div class="fs"><label class="w2">Nome do cenário<input id="f_nome" value="'+esc(p.nome)+'"></label></div></div>';
+G.forEach(g=>{h+='<div class="card"><h3>'+g[0]+'</h3><div class="fs">';g[1].forEach(([k,l,w])=>{const id='f_'+k;h+='<label class="'+(w?'w2':'')+'">'+l+(OP[k]?'<select id="'+id+'">'+Object.entries(OP[k]).map(([v,n])=>'<option value="'+v+'"'+(p[k]==v?' selected':'')+'>'+n+'</option>').join('')+'</select>':w?'<textarea id="'+id+'">'+esc(p[k])+'</textarea>':'<input id="'+id+'" type="number" step="any" inputmode="decimal" value="'+p[k]+'">')+'</label>'});h+='</div></div>'});
+h+='<button class="btn" id="rst">Restaurar padrões deste cenário</button>';$('form').innerHTML=h;
+const on=(k,fn)=>$('f_'+k).addEventListener('input',fn),setT=(k,kind)=>{if(p[k+'Pre']!='cust'){p[k+'Txt']=tx(pre(kind,p[k+'Pre'],p));$('f_'+k+'Txt').value=p[k+'Txt']}};
+on('nome',e=>{p.nome=e.target.value;pills();upd()});
+G.forEach(g=>g[1].forEach(([k])=>{if(k=='nome')return;on(k,e=>{const v=e.target.value;p[k]=(OP[k]||k.endsWith('Txt'))?v:(parseFloat(v)||0);
+if(k=='obraPre'||k=='vendaPre'){if(v!='cust')setT(k.replace('Pre',''),k=='obraPre'?'o':'v')}
+else if(k=='obraTxt'){p.obraPre='cust';$('f_obraPre').value='cust'}else if(k=='vendaTxt'){p.vendaPre='cust';$('f_vendaPre').value='cust'}
+else if(k=='prazo'||k=='car'){setT('obra','o');setT('venda','v')}upd()})}));
+$('rst').onclick=()=>{S[cur]=DEF()[cur];form();upd()}}
+function pills(){$('pills').innerHTML=S.map((p,i)=>'<button style="--k:'+COL[i]+'" class="'+(i==cur?'on':'')+'" data-i="'+i+'">'+esc(p.nome||'Cenário '+(i+1))+'</button>').join('');
+$('pills').querySelectorAll('button').forEach(b=>b.onclick=()=>{cur=+b.dataset.i;pills();form();upd()})}
+const CH={};function mk(id,c){if(typeof Chart=='undefined')return;CH[id]&&CH[id].destroy();c.options=Object.assign({responsive:true,maintainAspectRatio:false},c.options||{});CH[id]=new Chart($(id),c)}
+const sh=(n,i)=>(n.split('·')[0]||('Cenário '+(i+1))).trim();
+function upd(){R=S.map(run);sv();tab=='sim'?simR():dashR()}
+function simR(){const r=R[cur],p=S[cur],n=r.tl,L=Array.from({length:n},(_,i)=>i+1),v=a=>a.slice(1,n+1).map(x=>+(x/M).toFixed(3));
+$('kpis').innerHTML=kp(r,p).map(([a,b])=>'<div><span>'+a+'</span><b>'+b+'</b></div>').join('');
+mk('c1',{type:'bar',data:{labels:L,datasets:[{label:'Recebimentos',data:v(r.rec),backgroundColor:'#059669'},{label:'Custos (obra, terreno, comissões)',data:v(r.cost.map((x,t)=>x+r.ext[t])).map(x=>-x),backgroundColor:'#dc2626'},{type:'line',label:'Saldo de caixa acumulado',data:v(r.cum),borderColor:COL[0],pointRadius:0,tension:.2},{type:'line',label:'Saldo devedor',data:v(r.bal),borderColor:COL[1],pointRadius:0,borderDash:[5,3]}]},options:{scales:{x:{stacked:true,title:{display:true,text:'Mês'}},y:{stacked:true}}}});
+let h='<table><tr><th>Mês</th><th>Custo obra</th><th>Terreno e comis.</th><th>Receb.</th><th>Liberação</th><th>Juros pagos</th><th>Amortização</th><th>Saldo devedor</th><th>Fluxo líquido</th><th>Caixa acum.</th></tr>';
+for(let t=1;t<=n;t++)h+='<tr><td>'+t+'</td>'+[r.cost[t],r.ext[t],r.rec[t],r.drw[t],r.it[t],r.pri[t],r.bal[t],r.net[t],r.cum[t]].map(x=>'<td>'+f(x/M,3)+'</td>').join('')+'</tr>';$('tb').innerHTML=h+'</table>'}
+function dashR(){const K=R.map((r,i)=>kp(r,S[i])),sn=S.map(sh);
+let h='<table><tr><th>Indicador</th>'+sn.map((n,i)=>'<th style="color:'+COL[i]+'">'+esc(n)+'</th>').join('')+'</tr>';
+K[0].forEach((k,j)=>{h+='<tr><td>'+k[0]+'</td>'+K.map(c=>'<td>'+c[j][1]+'</td>').join('')+'</tr>'});$('dt').innerHTML=h+'</table>';
+mk('c2',{type:'bar',data:{labels:sn,datasets:[{label:'Capital próprio máximo',data:R.map(r=>+(r.peak/M).toFixed(3)),backgroundColor:COL}]},options:{plugins:{legend:{display:false}}}});
+mk('c4',{type:'bar',data:{labels:sn,datasets:[{label:'Juros + tarifas',data:R.map(r=>+((r.juros+r.fee)/M).toFixed(3)),backgroundColor:'#d97706'},{label:'Resultado de caixa final',data:R.map(r=>+(r.res/M).toFixed(3)),backgroundColor:'#2563eb'}]}});
+const n=Math.max(...R.map(r=>r.tl));mk('c3',{type:'line',data:{labels:Array.from({length:n},(_,i)=>i+1),datasets:R.map((r,i)=>({label:sn[i],data:Array.from({length:n},(_,t)=>+((r.cum[Math.min(t+1,r.tl)])/M).toFixed(3)),borderColor:COL[i],pointRadius:0,tension:.2}))},options:{scales:{x:{title:{display:true,text:'Mês'}}}}})}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));$('sim').hidden=tab!='sim';$('dash').hidden=tab!='dash';upd()});
+if(typeof Chart!='undefined'){Chart.defaults.color=getComputedStyle(document.body).color;Chart.defaults.borderColor='rgba(128,140,150,.25)'}
+pills();form();upd();
+</script></body></html>
